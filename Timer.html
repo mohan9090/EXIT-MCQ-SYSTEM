@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: Verdana, sans-serif;
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      -ms-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    body, html { height: 100%; overflow: hidden; background: #f1f5f9; }
+    #proctorBar {
+      position: fixed; top: 0; left: 0; right: 0; height: 52px;
+      background: #1e3a8a; color: #ffffff;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 16px; z-index: 1000; box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+    }
+    .titleWrap { max-width: 72%; }
+    .title { font-size: 12px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .subWarn { font-size: 10px; color: #fde047; margin-top: 2px; }
+    .badge {
+      background: #dc2626; color: #ffffff; font-weight: bold;
+      padding: 5px 10px; border-radius: 5px; font-size: 11px; white-space: nowrap;
+    }
+    #formContainer {
+      position: absolute; top: 52px; left: 0; width: 100%; height: calc(100% - 52px);
+    }
+    #formFrame {
+      width: 100%; height: 100%; border: none;
+    }
+    #lockOverlay {
+      display: none; position: fixed; inset: 0; background: #0f172a;
+      color: #ffffff; z-index: 9999; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center; padding: 28px;
+    }
+  </style>
+</head>
+<body oncontextmenu="return false;" oncopy="return false;" oncut="return false;" onpaste="return false;" ondragstart="return false;">
+
+  <div id="proctorBar">
+    <div class="titleWrap">
+      <div class="title"><?= testTitle ?></div>
+      <div class="subWarn">Do NOT switch tabs, minimize, or copy text — Form will close automatically!</div>
+    </div>
+    <div class="badge">🔒 PROCTORED</div>
+  </div>
+
+  <div id="formContainer">
+    <iframe id="formFrame" src="<?= formUrl ?>"></iframe>
+  </div>
+
+  <div id="lockOverlay">
+    <div style="font-size: 44px; margin-bottom: 12px;">🚫</div>
+    <h2 id="lockHeading" style="font-size: 20px; color: #f87171; margin-bottom: 10px;">Form Closed Automatically</h2>
+    <p id="lockReason" style="font-size: 13px; color: #cbd5e1; max-width: 480px; line-height: 1.6;">
+      You switched to another tab or app on your phone/laptop. As per exam rules, your form has been closed automatically.
+    </p>
+  </div>
+
+  <script>
+    const testTitle = "<?= testTitle ?>";
+    const storageKey = "exam_locked_" + "<?= testId ?>";
+    let isTerminated = false;
+    let examArmed = false;
+
+    const lockOverlay = document.getElementById('lockOverlay');
+    const lockHeading = document.getElementById('lockHeading');
+    const lockReason = document.getElementById('lockReason');
+    const formContainer = document.getElementById('formContainer');
+
+    function terminateExam(heading, reason, violationCode) {
+      if (isTerminated) return;
+      isTerminated = true;
+
+      if (formContainer) {
+        formContainer.innerHTML = '';
+      }
+
+      try {
+        localStorage.setItem(storageKey, reason);
+      } catch (e) {}
+
+      lockHeading.textContent = heading;
+      lockReason.textContent = reason;
+      lockOverlay.style.display = 'flex';
+
+      if (violationCode && typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run.logProctoringViolation(testTitle, violationCode, navigator.userAgent);
+      }
+    }
+
+    // Check if this device already violated/locked this exam earlier
+    try {
+      const priorLock = localStorage.getItem(storageKey);
+      if (priorLock) {
+        terminateExam("Session Already Terminated", priorLock, null);
+      }
+    } catch (e) {}
+
+    // Arm tab-switch detection 2.5 seconds after page load
+    setTimeout(() => { examArmed = true; }, 2500);
+
+    // 1. Mobile & Laptop Tab Switch / App Switch / Minimize Detection
+    document.addEventListener('visibilitychange', () => {
+      if (examArmed && document.hidden) {
+        terminateExam(
+          "Form Closed — Tab / App Switch Detected",
+          "You switched to another tab or app on your phone/laptop. As per exam rules, your form has been closed automatically.",
+          "TAB_OR_APP_SWITCH"
+        );
+      }
+    });
+
+    // 2. Laptop Window Focus Loss / Split-Screen Detection
+    window.addEventListener('blur', () => {
+      if (examArmed) {
+        setTimeout(() => {
+          if (document.hidden || !document.hasFocus()) {
+            if (document.activeElement && document.activeElement.tagName !== 'IFRAME') {
+              terminateExam(
+                "Form Closed — Window Switch Detected",
+                "You switched away from the active exam window. Your form has been closed automatically.",
+                "WINDOW_BLUR"
+              );
+            }
+          }
+        }, 250);
+      }
+    });
+
+    // 3. Block Copy, Cut, Select-All, Print, View-Source, and DevTools Shortcuts
+    document.addEventListener('keydown', (e) => {
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && ['c', 'x', 'a', 'u', 's', 'p'].includes(key)) {
+        e.preventDefault();
+        return false;
+      }
+      if (e.key === 'F12' || (e.ctrlKey && e.shiftKey && ['i', 'j', 'c'].includes(key))) {
+        e.preventDefault();
+        return false;
+      }
+    });
+  </script>
+</body>
+</html>
